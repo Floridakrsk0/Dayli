@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Распределение хоккейных игроков по командам</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: linear-gradient(180deg, #eef4fb 0%, #f7fafc 100%);
+      color: #1a2733;
+      min-height: 100vh;
+      padding: 32px 16px 64px;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 26px;
+      margin: 0 0 6px;
+      text-align: center;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: #5b6b7a;
+      font-size: 14px;
+      margin: 0 0 24px;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 12px rgba(20, 50, 80, 0.08);
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      font-size: 14px;
+      margin-bottom: 8px;
+    }
+
+    .hint {
+      font-size: 12px;
+      color: #6b7b8a;
+      margin: 0 0 10px;
+      line-height: 1.5;
+    }
+
+    .hint code {
+      background: #eef2f6;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 260px;
+      resize: vertical;
+      border: 1px solid #cdd8e3;
+      border-radius: 8px;
+      padding: 12px;
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #1a2733;
+      background: #fbfdff;
+    }
+
+    textarea:focus {
+      outline: 2px solid #3b82f6;
+      outline-offset: 1px;
+      border-color: transparent;
+    }
+
+    .actions {
+      margin-top: 14px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font-size: 15px;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 20px;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.05s;
+    }
+
+    button:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: #1d4ed8;
+      color: #fff;
+    }
+
+    .btn-primary:hover { background: #1a44bd; }
+
+    .btn-secondary {
+      background: #e8eef5;
+      color: #33475b;
+    }
+
+    .btn-secondary:hover { background: #dbe4ee; }
+
+    .error {
+      margin-top: 12px;
+      color: #b42318;
+      font-size: 14px;
+      font-weight: 500;
+      display: none;
+    }
+
+    .error.visible { display: block; }
+
+    .summary {
+      font-size: 14px;
+      color: #33475b;
+      margin-bottom: 16px;
+    }
+
+    .teams {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 640px) {
+      .teams { grid-template-columns: 1fr; }
+    }
+
+    .team {
+      border: 1px solid #e2e9f1;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .team-header {
+      padding: 10px 16px;
+      font-weight: 700;
+      font-size: 15px;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .team-a .team-header { background: #1d4ed8; }
+    .team-b .team-header { background: #0f766e; }
+
+    .team-list {
+      list-style: none;
+      margin: 0;
+      padding: 8px 0;
+    }
+
+    .team-list li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 16px;
+      font-size: 14px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .team-list li:last-child { border-bottom: none; }
+
+    .player-num {
+      min-width: 26px;
+      text-align: center;
+      font-weight: 600;
+      color: #5b6b7a;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .player-name { flex: 1; }
+
+    .pos-badge {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e8eef5;
+      color: #33475b;
+    }
+
+    .pos-badge.pos-g { background: #fef3c7; color: #92400e; }
+
+    .balance {
+      margin-top: 20px;
+      padding: 14px 16px;
+      background: #f7fafc;
+      border-radius: 10px;
+      font-size: 13px;
+      color: #33475b;
+      line-height: 1.7;
+    }
+
+    .balance strong { color: #1a2733; }
+
+    #results { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🏒 Деление игроков на команды</h1>
+    <p class="subtitle">Введите список в поле ниже — итоговое распределение появится внизу страницы</p>
+
+    <div class="card">
+      <label for="playersInput">Список игроков</label>
+      <p class="hint">
+        Формат строки: <code>номер имя позиция</code> (позиция необязательна: RW, LW, C, LD, RD).
+        Номера <code>11</code>, <code>12</code> и буква <code>B</code>/<code>G</code>/<code>В</code> — вратари.
+        Пустые строки, строки с временем и слова «Утро / день / вечер» пропускаются.
+      </p>
+      <textarea id="playersInput" spellcheck="false">Утро день вечер 19:30
+1 ViErro lw
+2 Тони
+3 Докис
+4 Бэкер ld
+5 Кастерли lw
+6 Мармуш
+7 Лоенгрин rw
+8 rogibes
+9 Школьник
+10 Амелькин
+В Vara_1
+В Vara_2</textarea>
+      <div class="actions">
+        <button class="btn-primary" id="splitBtn" type="button">Разделить на команды</button>
+        <button class="btn-secondary" id="clearBtn" type="button">Очистить</button>
+      </div>
+      <div class="error" id="errorMsg">Не найдено игроков в списке!</div>
+    </div>
+
+    <div id="results">
+      <div class="card">
+        <div class="summary" id="summary"></div>
+        <div class="teams">
+          <div class="team team-a">
+            <div class="team-header">🏒 Команда A</div>
+            <ul class="team-list" id="teamAList"></ul>
+          </div>
+          <div class="team team-b">
+            <div class="team-header">🏒 Команда B</div>
+            <ul class="team-list" id="teamBList"></ul>
+          </div>
+        </div>
+        <div class="balance" id="balance"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const FIELD_POSITIONS = ["RW", "LW", "C", "LD", "RD"];
+
+    const POSITION_SYNONYMS = {
+      rw: "RW",
+      lw: "LW",
+      c: "C",
+      ld: "LD",
+      rd: "RD",
+      g: "G",
+      goalie: "G"
+    };
+
+    const GOALIE_MARKERS = new Set(["B", "G", "В"]);
+
+    function parsePlayers(text) {
+      const players = [];
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+
+        if (line === "Утро" || line === "день" || line === "вечер") continue;
+        if (/^\d{1,2}:\d{2}$/.test(line)) continue;
+
+        const parts = line.split(/\s+/);
+        if (!parts.length) continue;
+
+        if (GOALIE_MARKERS.has(parts[0])) {
+          players.push({
+            num: parts[0],
+            name: parts[1] || "Вратарь",
+            pos: "G",
+            isGoalie: true
+          });
+          continue;
+        }
+
+        if (!/^\d+$/.test(parts[0])) continue;
+
+        const playerNum = parseInt(parts[0], 10);
+
+        if (playerNum === 11 || playerNum === 12) {
+          players.push({
+            num: playerNum,
+            name: parts[1] || "Вратарь " + playerNum,
+            pos: "G",
+            isGoalie: true
+          });
+        } else {
+          const posRaw = parts.length > 2 ? parts[2].toLowerCase() : "";
+          players.push({
+            num: playerNum,
+            name: parts[1] || "?",
+            pos: POSITION_SYNONYMS[posRaw] || "",
+            isGoalie: false
+          });
+        }
+      }
+      return players;
+    }
+
+    function distribute(players) {
+      const goalies = players.filter(p => p.isGoalie);
+      const fielders = players.filter(p => !p.isGoalie);
+
+      const teamA = [];
+      const teamB = [];
+
+      if (goalies.length >= 2) {
+        teamA.push(goalies[0]);
+        teamB.push(goalies[1]);
+      } else if (goalies.length === 1) {
+        teamA.push(goalies[0]);
+      }
+
+      const fixed = fielders.filter(p => p.pos);
+      const free = fielders.filter(p => !p.pos);
+
+      for (const pos of FIELD_POSITIONS) {
+        const posPlayers = fixed.filter(p => p.pos === pos);
+        posPlayers.forEach((p, i) => {
+          if (i % 2 === 0) teamA.push(p);
+          else teamB.push(p);
+        });
+      }
+
+      while (free.length) {
+        const assignedA = new Set(teamA.filter(p => p.pos && p.pos !== "G").map(p => p.pos));
+        const assignedB = new Set(teamB.filter(p => p.pos && p.pos !== "G").map(p => p.pos));
+
+        const missingA = FIELD_POSITIONS.filter(p => !assignedA.has(p));
+        const missingB = FIELD_POSITIONS.filter(p => !assignedB.has(p));
+
+        if (missingA.length && missingB.length) {
+          if (missingA.length >= missingB.length) {
+            const player = free.shift();
+            player.pos = missingA.shift();
+            teamA.push(player);
+          } else {
+            const player = free.shift();
+            player.pos = missingB.shift();
+            teamB.push(player);
+          }
+        } else if (missingA.length) {
+          const player = free.shift();
+          player.pos = missingA.shift();
+          teamA.push(player);
+        } else if (missingB.length) {
+          const player = free.shift();
+          player.pos = missingB.shift();
+          teamB.push(player);
+        } else {
+          const countA = teamA.filter(p => !p.isGoalie).length;
+          const countB = teamB.filter(p => !p.isGoalie).length;
+          if (countA <= countB) teamA.push(free.shift());
+          else teamB.push(free.shift());
+        }
+      }
+
+      return [teamA, teamB];
+    }
+
+    function summarize(team) {
+      const s = {};
+      for (const p of team) {
+        const pos = p.pos || "Неизвестно";
+        s[pos] = (s[pos] || 0) + 1;
+      }
+      return s;
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderTeam(listEl, team) {
+      listEl.innerHTML = "";
+      for (const p of team) {
+        const li = document.createElement("li");
+
+        const num = document.createElement("span");
+        num.className = "player-num";
+        num.textContent = p.num;
+
+        const name = document.createElement("span");
+        name.className = "player-name";
+        name.textContent = p.name;
+
+        const badge = document.createElement("span");
+        badge.className = "pos-badge" + (p.pos === "G" ? " pos-g" : "");
+        badge.textContent = p.pos || "?";
+
+        li.append(num, name, badge);
+        listEl.appendChild(li);
+      }
+    }
+
+    function formatBalanceLine(label, team) {
+      const fielders = team.filter(p => !p.isGoalie).length;
+      const goalies = team.filter(p => p.isGoalie).length;
+      return label + ": " + JSON.stringify(summarize(team)) +
+        " | полевых: " + fielders + ", вратарей: " + goalies;
+    }
+
+    function run() {
+      const text = document.getElementById("playersInput").value;
+      const errorEl = document.getElementById("errorMsg");
+      const resultsEl = document.getElementById("results");
+
+      const players = parsePlayers(text);
+
+      if (!players.length) {
+        errorEl.classList.add("visible");
+        resultsEl.style.display = "none";
+        return;
+      }
+      errorEl.classList.remove("visible");
+
+      const goaliesCount = players.filter(p => p.isGoalie).length;
+      const fieldersCount = players.length - goaliesCount;
+
+      const [teamA, teamB] = distribute(players);
+
+      document.getElementById("summary").textContent =
+        "Найдено игроков: " + players.length +
+        " (" + goaliesCount + " вратарей, " + fieldersCount + " полевых)";
+
+      renderTeam(document.getElementById("teamAList"), teamA);
+      renderTeam(document.getElementById("teamBList"), teamB);
+
+      document.getElementById("balance").innerHTML =
+        "<strong>Баланс позиций:</strong><br>" +
+        escapeHtml(formatBalanceLine("Команда A", teamA)) + "<br>" +
+        escapeHtml(formatBalanceLine("Команда B", teamB));
+
+      resultsEl.style.display = "block";
+    }
+
+    document.getElementById("splitBtn").addEventListener("click", run);
+
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      document.getElementById("playersInput").value = "";
+      document.getElementById("results").style.display = "none";
+      document.getElementById("errorMsg").classList.remove("visible");
+      document.getElementById("playersInput").focus();
+    });
+  </script>
+</body>
+</html>
