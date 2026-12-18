@@ -224,6 +224,7 @@
       <label for="playersInput">Список игроков</label>
       <p class="hint">
         Формат строки: <code>номер имя позиция</code> (позиция необязательна: RW, LW, C, LD, RD).
+        <code>F</code> — любая позиция в нападении (RW, LW, C), <code>D</code> — любая в защите (LD, RD).
         Номера <code>11</code>, <code>12</code> и буква <code>B</code>/<code>G</code>/<code>В</code> — вратари.
         Пустые строки, строки с временем и слова «Утро / день / вечер» пропускаются.
       </p>
@@ -274,6 +275,8 @@
       c: "C",
       ld: "LD",
       rd: "RD",
+      f: "F",
+      d: "D",
       g: "G",
       goalie: "G"
     };
@@ -326,6 +329,13 @@
       return players;
     }
 
+    function allowedPositions(player) {
+      if (player.pos === "F") return ["RW", "LW", "C"];
+      if (player.pos === "D") return ["LD", "RD"];
+      if (player.pos) return [player.pos];
+      return FIELD_POSITIONS.slice();
+    }
+
     function distribute(players) {
       const goalies = players.filter(p => p.isGoalie);
       const fielders = players.filter(p => !p.isGoalie);
@@ -340,7 +350,8 @@
         teamA.push(goalies[0]);
       }
 
-      const fixed = fielders.filter(p => p.pos);
+      const fixed = fielders.filter(p => FIELD_POSITIONS.includes(p.pos));
+      const grouped = fielders.filter(p => p.pos === "F" || p.pos === "D");
       const free = fielders.filter(p => !p.pos);
 
       for (const pos of FIELD_POSITIONS) {
@@ -349,6 +360,42 @@
           if (i % 2 === 0) teamA.push(p);
           else teamB.push(p);
         });
+      }
+
+      const assignedPositions = team =>
+        new Set(team.filter(p => p.pos && p.pos !== "G").map(p => p.pos));
+      const fieldersCount = team => team.filter(p => !p.isGoalie).length;
+
+      for (const player of grouped) {
+        const allowed = allowedPositions(player);
+        const missingA = allowed.filter(pos => !assignedPositions(teamA).has(pos));
+        const missingB = allowed.filter(pos => !assignedPositions(teamB).has(pos));
+
+        let targetA;
+        if (missingA.length && missingB.length) {
+          targetA = fieldersCount(teamA) <= fieldersCount(teamB);
+        } else if (missingA.length) {
+          targetA = true;
+        } else if (missingB.length) {
+          targetA = false;
+        } else {
+          targetA = fieldersCount(teamA) <= fieldersCount(teamB);
+        }
+
+        const team = targetA ? teamA : teamB;
+        const missing = targetA ? missingA : missingB;
+
+        if (missing.length) {
+          player.pos = missing[0];
+        } else {
+          const counts = {};
+          for (const pos of allowed) {
+            counts[pos] = team.filter(p => p.pos === pos).length;
+          }
+          player.pos = allowed.reduce((best, pos) =>
+            counts[pos] < counts[best] ? pos : best, allowed[0]);
+        }
+        team.push(player);
       }
 
       while (free.length) {

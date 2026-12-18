@@ -7,7 +7,7 @@
   11 Голкипер        <- номер 11 или 12 — всегда вратарь
   B/G/В Имя          <- буква — вратарь
 
-Позиции: RW, LW, C, LD, RD, G
+Позиции: RW, LW, C, LD, RD, F (любая в нападении), D (любая в защите), G
 Цель: две команды, в каждой по RW+LW+C+LD+RD+G
 
 Правила:
@@ -29,6 +29,8 @@ POSITION_SYNONYMS = {
     "c": "C",
     "ld": "LD",
     "rd": "RD",
+    "f": "F",
+    "d": "D",
     "g": "G",
     "goalie": "G",
 }
@@ -95,6 +97,18 @@ def parse_players(filepath: str) -> list:
     return players
 
 
+def allowed_positions(player: dict) -> list:
+    """Позиции, которые может занять игрок (F — нападение, D — защита)."""
+    pos = player["pos"]
+    if pos == "F":
+        return [p for p in FIELD_POSITIONS if p in ("RW", "LW", "C")]
+    if pos == "D":
+        return ["LD", "RD"]
+    if pos:
+        return [pos]
+    return list(FIELD_POSITIONS)
+
+
 def distribute(players: list) -> tuple:
     """
     Распределяет по двум командам с назначением позиций.
@@ -102,7 +116,8 @@ def distribute(players: list) -> tuple:
     Стратегия:
     1. Вратари — по одному в каждую
     2. Фиксированные позиции — чередуем по командам
-    3. Универсалы — получают конкретную позицию из недостающих в каждой команде
+    3. F/D — получают конкретную позицию из допустимых в команде, где она свободна
+    4. Универсалы — получают конкретную позицию из недостающих в каждой команде
     """
     goalies = [p for p in players if p["is_goalie"]]
     fielders = [p for p in players if not p["is_goalie"]]
@@ -118,8 +133,9 @@ def distribute(players: list) -> tuple:
         team_a.append(goalies[0])
 
     # --- Фиксированные позиции ---
-    fixed = [p for p in fielders if p["pos"]]
-    free  = [p for p in fielders if not p["pos"]]
+    fixed = [p for p in fielders if p["pos"] in FIELD_POSITIONS]
+    grouped = [p for p in fielders if p["pos"] in ("F", "D")]
+    free = [p for p in fielders if not p["pos"]]
 
     for pos in FIELD_POSITIONS:
         pos_players = [p for p in fixed if p["pos"] == pos]
@@ -128,6 +144,37 @@ def distribute(players: list) -> tuple:
                 team_a.append(p)
             else:
                 team_b.append(p)
+
+    # --- Игроки с группой позиций (F/D) ---
+    def assigned(team):
+        return {p["pos"] for p in team if p["pos"] and p["pos"] != "G"}
+
+    def fielders_count(team):
+        return sum(1 for p in team if not p["is_goalie"])
+
+    for player in grouped:
+        allowed = allowed_positions(player)
+        missing_a = [pos for pos in allowed if pos not in assigned(team_a)]
+        missing_b = [pos for pos in allowed if pos not in assigned(team_b)]
+
+        if missing_a and missing_b:
+            target_a = fielders_count(team_a) <= fielders_count(team_b)
+        elif missing_a:
+            target_a = True
+        elif missing_b:
+            target_a = False
+        else:
+            target_a = fielders_count(team_a) <= fielders_count(team_b)
+
+        team = team_a if target_a else team_b
+        missing = missing_a if target_a else missing_b
+
+        if missing:
+            player["pos"] = missing[0]
+        else:
+            counts = {pos: sum(1 for p in team if p["pos"] == pos) for pos in allowed}
+            player["pos"] = min(allowed, key=lambda pos: counts[pos])
+        team.append(player)
 
     # --- Универсалы с назначением позиций ---
     while free:
