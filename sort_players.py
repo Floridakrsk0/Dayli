@@ -8,7 +8,7 @@
   B/G/В Имя          <- буква — вратарь
 
 Позиции: RW, LW, C, LD, RD, F (любая в нападении), D (любая в защите), G
-Цель: две команды, в каждой по RW+LW+C+LD+RD+G
+Цель: две команды ровно по 6 игроков (1 вратарь, 3 нападающих, 2 защитника)
 
 Правила:
 - Номера 1-10 — полевые игроки
@@ -22,6 +22,10 @@ from pathlib import Path
 
 
 FIELD_POSITIONS = ["RW", "LW", "C", "LD", "RD"]
+FORWARD_POSITIONS = ["RW", "LW", "C"]
+DEFENSE_POSITIONS = ["LD", "RD"]
+TEAM_FORWARDS = 3
+TEAM_DEFENSE = 2
 
 POSITION_SYNONYMS = {
     "rw": "RW",
@@ -101,34 +105,49 @@ def allowed_positions(player: dict) -> list:
     """Позиции, которые может занять игрок (F — нападение, D — защита)."""
     pos = player["pos"]
     if pos == "F":
-        return [p for p in FIELD_POSITIONS if p in ("RW", "LW", "C")]
+        return list(FORWARD_POSITIONS)
     if pos == "D":
-        return ["LD", "RD"]
+        return list(DEFENSE_POSITIONS)
     if pos:
         return [pos]
     return list(FIELD_POSITIONS)
+
+
+def position_category(player: dict):
+    """Категория игрока: 'F' (нападение), 'D' (защита) или None (универсал)."""
+    allowed = allowed_positions(player)
+    if all(pos in FORWARD_POSITIONS for pos in allowed):
+        return "F"
+    if all(pos in DEFENSE_POSITIONS for pos in allowed):
+        return "D"
+    return None
 
 
 def distribute(players: list) -> tuple:
     """
     Распределяет по двум командам с назначением позиций.
 
+    В каждой команде ровно 6 игроков: 1 вратарь, 3 нападающих и 2 защитника.
+    Лишние игроки не попадают в команды (возвращаются третьим элементом).
+
     Стратегия:
     1. Вратари — по одному в каждую
-    2. Фиксированные позиции — чередуем по командам
+    2. Фиксированные позиции — чередуем по командам, соблюдая лимиты
     3. F/D — получают конкретную позицию из допустимых в команде, где она свободна
-    4. Универсалы — получают конкретную позицию из недостающих в каждой команде
+    4. Универсалы — заполняют оставшиеся слоты (3 нападающих + 2 защитника)
     """
     goalies = [p for p in players if p["is_goalie"]]
     fielders = [p for p in players if not p["is_goalie"]]
 
     team_a = []
     team_b = []
+    excluded = []
 
     # --- Вратари ---
     if len(goalies) >= 2:
         team_a.append(goalies[0])
         team_b.append(goalies[1])
+        excluded.extend(goalies[2:])
     elif len(goalies) == 1:
         team_a.append(goalies[0])
 
@@ -137,86 +156,115 @@ def distribute(players: list) -> tuple:
     grouped = [p for p in fielders if p["pos"] in ("F", "D")]
     free = [p for p in fielders if not p["pos"]]
 
+    def forward_count(team):
+        return sum(1 for p in team if not p["is_goalie"] and p["pos"] in FORWARD_POSITIONS)
+
+    def defense_count(team):
+        return sum(1 for p in team if not p["is_goalie"] and p["pos"] in DEFENSE_POSITIONS)
+
+    def fielders_count(team):
+        return forward_count(team) + defense_count(team)
+
+    def used_positions(team):
+        return {p["pos"] for p in team if not p["is_goalie"] and p["pos"]}
+
+    def category_count(team, category):
+        return forward_count(team) if category == "F" else defense_count(team)
+
+    def category_limit(category):
+        return TEAM_FORWARDS if category == "F" else TEAM_DEFENSE
+
     for pos in FIELD_POSITIONS:
         pos_players = [p for p in fixed if p["pos"] == pos]
         for i, p in enumerate(pos_players):
-            if i % 2 == 0:
-                team_a.append(p)
+            preferred = team_a if i % 2 == 0 else team_b
+            other = team_b if preferred is team_a else team_a
+            category = position_category(p)
+            limit = category_limit(category)
+            if category_count(preferred, category) < limit:
+                target = preferred
+            elif category_count(other, category) < limit:
+                target = other
             else:
-                team_b.append(p)
+                excluded.append(p)
+                continue
+            target.append(p)
 
     # --- Игроки с группой позиций (F/D) ---
-    def assigned(team):
-        return {p["pos"] for p in team if p["pos"] and p["pos"] != "G"}
-
-    def fielders_count(team):
-        return sum(1 for p in team if not p["is_goalie"])
-
     for player in grouped:
         allowed = allowed_positions(player)
-        missing_a = [pos for pos in allowed if pos not in assigned(team_a)]
-        missing_b = [pos for pos in allowed if pos not in assigned(team_b)]
+        category = position_category(player)
+        limit = category_limit(category)
+        candidates = [
+            team for team in (team_a, team_b)
+            if category_count(team, category) < limit
+        ]
+        if not candidates:
+            excluded.append(player)
+            continue
 
-        if missing_a and missing_b:
-            target_a = fielders_count(team_a) <= fielders_count(team_b)
-        elif missing_a:
-            target_a = True
-        elif missing_b:
-            target_a = False
+        if len(candidates) == 2:
+            free_a = any(pos not in used_positions(team_a) for pos in allowed)
+            free_b = any(pos not in used_positions(team_b) for pos in allowed)
+            if free_a and not free_b:
+                target = team_a
+            elif free_b and not free_a:
+                target = team_b
+            elif fielders_count(team_a) <= fielders_count(team_b):
+                target = team_a
+            else:
+                target = team_b
         else:
-            target_a = fielders_count(team_a) <= fielders_count(team_b)
+            target = candidates[0]
 
-        team = team_a if target_a else team_b
-        missing = missing_a if target_a else missing_b
-
+        used = used_positions(target)
+        missing = [pos for pos in allowed if pos not in used]
         if missing:
             player["pos"] = missing[0]
         else:
-            counts = {pos: sum(1 for p in team if p["pos"] == pos) for pos in allowed}
+            counts = {pos: sum(1 for p in target if p["pos"] == pos) for pos in allowed}
             player["pos"] = min(allowed, key=lambda pos: counts[pos])
-        team.append(player)
+        target.append(player)
 
-    # --- Универсалы с назначением позиций ---
+    # --- Универсалы: добиваем команды до 3 нападающих + 2 защитника ---
     while free:
-        # Находим недостающие позиции в каждой команде
-        assigned_a = {p["pos"] for p in team_a if p["pos"] and p["pos"] != "G"}
-        assigned_b = {p["pos"] for p in team_b if p["pos"] and p["pos"] != "G"}
+        missing_a = (TEAM_FORWARDS - forward_count(team_a)) + (TEAM_DEFENSE - defense_count(team_a))
+        missing_b = (TEAM_FORWARDS - forward_count(team_b)) + (TEAM_DEFENSE - defense_count(team_b))
 
-        missing_a = [p for p in FIELD_POSITIONS if p not in assigned_a]
-        missing_b = [p for p in FIELD_POSITIONS if p not in assigned_b]
+        if missing_a <= 0 and missing_b <= 0:
+            excluded.extend(free)
+            break
 
-        if missing_a and missing_b:
-            # Обе команды нуждаются — даём той, у которой больше пропусков
-            if len(missing_a) >= len(missing_b):
-                player = free.pop(0)
-                # Назначаем первую недостающую позицию
-                player["pos"] = missing_a.pop(0)
-                team_a.append(player)
-            else:
-                player = free.pop(0)
-                player["pos"] = missing_b.pop(0)
-                team_b.append(player)
-
-        elif missing_a:
-            player = free.pop(0)
-            player["pos"] = missing_a.pop(0)
-            team_a.append(player)
-
-        elif missing_b:
-            player = free.pop(0)
-            player["pos"] = missing_b.pop(0)
-            team_b.append(player)
-
+        if missing_a > 0 and missing_b > 0:
+            target = team_a if missing_a >= missing_b else team_b
+        elif missing_a > 0:
+            target = team_a
         else:
-            # Все позиции уже заполнены — по размеру команд
-            count_a = len([p for p in team_a if not p["is_goalie"]])
-            count_b = len([p for p in team_b if not p["is_goalie"]])
-            if count_a <= count_b:
-                team_a.append(free.pop(0))
-            else:
-                team_b.append(free.pop(0))
+            target = team_b
 
-    return team_a, team_b
+        miss_f = TEAM_FORWARDS - forward_count(target)
+        miss_d = TEAM_DEFENSE - defense_count(target)
+        candidates = []
+        for pos in FIELD_POSITIONS:
+            if pos in FORWARD_POSITIONS and miss_f <= 0:
+                continue
+            if pos in DEFENSE_POSITIONS and miss_d <= 0:
+                continue
+            candidates.append(pos)
+
+        used = used_positions(target)
+        missing_positions = [pos for pos in candidates if pos not in used]
+        if missing_positions:
+            chosen = missing_positions[0]
+        else:
+            counts = {pos: sum(1 for p in target if p["pos"] == pos) for pos in candidates}
+            chosen = min(candidates, key=lambda pos: counts[pos])
+
+        player = free.pop(0)
+        player["pos"] = chosen
+        target.append(player)
+
+    return team_a, team_b, excluded
 
 
 def print_teams(team_a: list, team_b: list):
@@ -275,9 +323,15 @@ def main():
     fielders = len([p for p in players if not p["is_goalie"]])
     print(f"Найдено игроков: {len(players)} ({goalies} вратарей, {fielders} полевых)")
 
-    team_a, team_b = distribute(players)
+    team_a, team_b, excluded = distribute(players)
     print_teams(team_a, team_b)
     validate(team_a, team_b)
+
+    if excluded:
+        print("\nНе попали в команды (лимит 6 игроков): " +
+              ", ".join(str(p["name"]) for p in excluded))
+    if len(team_a) != 6 or len(team_b) != 6:
+        print("Внимание: для двух команд по 6 игроков нужно 2 вратаря и 10 полевых.")
 
 
 if __name__ == "__main__":
