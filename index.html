@@ -188,6 +188,14 @@
 
     .player-name { flex: 1; }
 
+    .team-list li.team-separator {
+      padding: 0;
+      height: 1px;
+      margin: 4px 0;
+      background: #dbe4ee;
+      border-bottom: none;
+    }
+
     .pos-badge {
       font-size: 11px;
       font-weight: 700;
@@ -531,25 +539,51 @@
         .replace(/"/g, "&quot;");
     }
 
+    function createPlayerItem(p) {
+      const li = document.createElement("li");
+
+      const num = document.createElement("span");
+      num.className = "player-num";
+      num.textContent = p.num;
+
+      const name = document.createElement("span");
+      name.className = "player-name";
+      name.textContent = p.name;
+
+      const badge = document.createElement("span");
+      badge.className = "pos-badge" + (p.pos === "G" ? " pos-g" : "");
+      badge.textContent = p.pos || "?";
+
+      li.append(num, name, badge);
+      return li;
+    }
+
     function renderTeam(listEl, team) {
       listEl.innerHTML = "";
-      for (const p of team) {
-        const li = document.createElement("li");
+      const sections = [
+        ["LW", "C", "RW"],
+        ["LD", "RD"],
+        ["G"]
+      ];
+      let renderedSections = 0;
 
-        const num = document.createElement("span");
-        num.className = "player-num";
-        num.textContent = p.num;
+      for (const positions of sections) {
+        const players = [];
+        for (const pos of positions) {
+          players.push(...team.filter(p => (p.pos || "?") === pos));
+        }
+        if (!players.length) continue;
 
-        const name = document.createElement("span");
-        name.className = "player-name";
-        name.textContent = p.name;
-
-        const badge = document.createElement("span");
-        badge.className = "pos-badge" + (p.pos === "G" ? " pos-g" : "");
-        badge.textContent = p.pos || "?";
-
-        li.append(num, name, badge);
-        listEl.appendChild(li);
+        if (renderedSections > 0) {
+          const sep = document.createElement("li");
+          sep.className = "team-separator";
+          sep.setAttribute("aria-hidden", "true");
+          listEl.appendChild(sep);
+        }
+        for (const p of players) {
+          listEl.appendChild(createPlayerItem(p));
+        }
+        renderedSections++;
       }
     }
 

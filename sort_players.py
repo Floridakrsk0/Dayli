@@ -30,6 +30,7 @@ TEAM_FORWARDS = 3
 TEAM_DEFENSE = 2
 MAX_PER_POSITION = 2
 OPPOSITE_POSITIONS = {"RW": "LW", "LW": "RW", "LD": "RD", "RD": "LD"}
+DISPLAY_SECTIONS = [["LW", "C", "RW"], ["LD", "RD"], ["G"]]
 
 POSITION_SYNONYMS = {
     "rw": "RW",
@@ -294,21 +295,24 @@ def distribute(players: list) -> tuple:
 
 def print_teams(team_a: list, team_b: list):
     """Красивый вывод команд."""
-    print("\n" + "=" * 55)
-    print("🏒 КОМАНДА A")
-    print("=" * 55)
-    for p in team_a:
-        num = str(p["num"])
-        pos_str = f"[{p['pos']}]" if p["pos"] else "[?]"
-        print(f"  {num}. {p['name']} {pos_str}")
-
-    print("\n" + "=" * 55)
-    print("🏒 КОМАНДА B")
-    print("=" * 55)
-    for p in team_b:
-        num = str(p["num"])
-        pos_str = f"[{p['pos']}]" if p["pos"] else "[?]"
-        print(f"  {num}. {p['name']} {pos_str}")
+    for title, team in (("🏒 КОМАНДА A", team_a), ("🏒 КОМАНДА B", team_b)):
+        print("\n" + "=" * 55)
+        print(title)
+        print("=" * 55)
+        rendered_sections = 0
+        for positions in DISPLAY_SECTIONS:
+            players = []
+            for pos in positions:
+                players.extend(p for p in team if (p["pos"] or "?") == pos)
+            if not players:
+                continue
+            if rendered_sections:
+                print("  " + "-" * 20)
+            for p in players:
+                num = str(p["num"])
+                pos_str = f"[{p['pos']}]" if p["pos"] else "[?]"
+                print(f"  {num}. {p['name']} {pos_str}")
+            rendered_sections += 1
 
     print("=" * 55)
 
