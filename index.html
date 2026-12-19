@@ -227,6 +227,8 @@
         <code>F</code> — любая позиция в нападении (RW, LW, C), <code>D</code> — любая в защите (LD, RD).
         Номера <code>11</code>, <code>12</code> и буква <code>B</code>/<code>G</code>/<code>В</code> — вратари.
         В каждой команде ровно 6 игроков: 1 вратарь, 3 нападающих и 2 защитника.
+        Если игроков на позицию больше 2, нижний в списке получает противоположную
+        позицию (LD ↔ RD, LW ↔ RW).
         Пустые строки, строки с временем и слова «Утро / день / вечер» пропускаются.
       </p>
       <textarea id="playersInput" spellcheck="false">Утро день вечер 19:30
@@ -273,6 +275,8 @@
     const DEFENSE_POSITIONS = ["LD", "RD"];
     const TEAM_FORWARDS = 3;
     const TEAM_DEFENSE = 2;
+    const MAX_PER_POSITION = 2;
+    const OPPOSITE_POSITIONS = { RW: "LW", LW: "RW", LD: "RD", RD: "LD" };
 
     const POSITION_SYNONYMS = {
       rw: "RW",
@@ -364,9 +368,32 @@
         teamA.push(goalies[0]);
       }
 
-      const fixed = fielders.filter(p => FIELD_POSITIONS.includes(p.pos));
-      const grouped = fielders.filter(p => p.pos === "F" || p.pos === "D");
-      const free = fielders.filter(p => !p.pos);
+      const positionCounts = {};
+      for (const pos of FIELD_POSITIONS) positionCounts[pos] = 0;
+      const normalizedFielders = [];
+      for (const p of fielders) {
+        const pos = p.pos;
+        if (FIELD_POSITIONS.includes(pos)) {
+          if (positionCounts[pos] < MAX_PER_POSITION) {
+            positionCounts[pos]++;
+            normalizedFielders.push(p);
+          } else if (pos in OPPOSITE_POSITIONS &&
+                     positionCounts[OPPOSITE_POSITIONS[pos]] < MAX_PER_POSITION) {
+            const opposite = OPPOSITE_POSITIONS[pos];
+            p.pos = opposite;
+            positionCounts[opposite]++;
+            normalizedFielders.push(p);
+          } else {
+            excluded.push(p);
+          }
+        } else {
+          normalizedFielders.push(p);
+        }
+      }
+
+      const fixed = normalizedFielders.filter(p => FIELD_POSITIONS.includes(p.pos));
+      const grouped = normalizedFielders.filter(p => p.pos === "F" || p.pos === "D");
+      const free = normalizedFielders.filter(p => !p.pos);
 
       const forwardCount = team =>
         team.filter(p => !p.isGoalie && FORWARD_POSITIONS.includes(p.pos)).length;

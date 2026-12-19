@@ -13,6 +13,8 @@
 Правила:
 - Номера 1-10 — полевые игроки
 - Номера 11-12, буква B/G/В — вратари
+- Если игроков на позицию больше 2, нижний в списке получает противоположную
+  позицию: LD <-> RD, LW <-> RW
 - Без позиции — универсал, получает конкретную недостающую позицию
 """
 
@@ -26,6 +28,8 @@ FORWARD_POSITIONS = ["RW", "LW", "C"]
 DEFENSE_POSITIONS = ["LD", "RD"]
 TEAM_FORWARDS = 3
 TEAM_DEFENSE = 2
+MAX_PER_POSITION = 2
+OPPOSITE_POSITIONS = {"RW": "LW", "LW": "RW", "LD": "RD", "RD": "LD"}
 
 POSITION_SYNONYMS = {
     "rw": "RW",
@@ -150,6 +154,27 @@ def distribute(players: list) -> tuple:
         excluded.extend(goalies[2:])
     elif len(goalies) == 1:
         team_a.append(goalies[0])
+
+    # --- Переполнение позиций: нижний в списке получает противоположный край ---
+    position_counts = {pos: 0 for pos in FIELD_POSITIONS}
+    normalized_fielders = []
+    for p in fielders:
+        pos = p["pos"]
+        if pos in FIELD_POSITIONS:
+            if position_counts[pos] < MAX_PER_POSITION:
+                position_counts[pos] += 1
+                normalized_fielders.append(p)
+            elif (pos in OPPOSITE_POSITIONS and
+                  position_counts[OPPOSITE_POSITIONS[pos]] < MAX_PER_POSITION):
+                opposite = OPPOSITE_POSITIONS[pos]
+                p["pos"] = opposite
+                position_counts[opposite] += 1
+                normalized_fielders.append(p)
+            else:
+                excluded.append(p)
+        else:
+            normalized_fielders.append(p)
+    fielders = normalized_fielders
 
     # --- Фиксированные позиции ---
     fixed = [p for p in fielders if p["pos"] in FIELD_POSITIONS]
