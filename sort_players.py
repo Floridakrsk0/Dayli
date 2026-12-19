@@ -307,7 +307,7 @@ def print_teams(team_a: list, team_b: list):
             if not players:
                 continue
             if rendered_sections:
-                print("  " + "-" * 20)
+                print()
             for p in players:
                 num = str(p["num"])
                 pos_str = f"[{p['pos']}]" if p["pos"] else "[?]"

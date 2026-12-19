@@ -188,11 +188,10 @@
 
     .player-name { flex: 1; }
 
-    .team-list li.team-separator {
+    .team-list li.team-spacer {
       padding: 0;
-      height: 1px;
-      margin: 4px 0;
-      background: #dbe4ee;
+      height: 10px;
+      margin: 0;
       border-bottom: none;
     }
 
@@ -575,10 +574,10 @@
         if (!players.length) continue;
 
         if (renderedSections > 0) {
-          const sep = document.createElement("li");
-          sep.className = "team-separator";
-          sep.setAttribute("aria-hidden", "true");
-          listEl.appendChild(sep);
+          const spacer = document.createElement("li");
+          spacer.className = "team-spacer";
+          spacer.setAttribute("aria-hidden", "true");
+          listEl.appendChild(spacer);
         }
         for (const p of players) {
           listEl.appendChild(createPlayerItem(p));
