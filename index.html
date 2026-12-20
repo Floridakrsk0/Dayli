@@ -240,6 +240,7 @@
         Если игроков на позицию больше 2, нижний в списке получает противоположную
         позицию (LD ↔ RD, LW ↔ RW), а если место не осталось — займёт свободное
         место в команде с пометкой «позиция не учтена».
+        Пробел между номером и ником можно не ставить (например, <code>4Бэкер ld</code>).
         Пустые строки, строки с временем и слова «Утро / день / вечер» пропускаются.
       </p>
       <textarea id="playersInput" spellcheck="false">Утро день вечер 19:30
@@ -312,35 +313,37 @@
         if (line === "Утро" || line === "день" || line === "вечер") continue;
         if (/^\d{1,2}:\d{2}$/.test(line)) continue;
 
-        const parts = line.split(/\s+/);
-        if (!parts.length) continue;
-
-        if (GOALIE_MARKERS.has(parts[0])) {
+        if (GOALIE_MARKERS.has(line[0])) {
+          const rest = line.slice(1).trim();
+          const restParts = rest ? rest.split(/\s+/) : [];
           players.push({
-            num: parts[0],
-            name: parts[1] || "Вратарь",
+            num: line[0],
+            name: restParts[0] || "Вратарь",
             pos: "G",
             isGoalie: true
           });
           continue;
         }
 
-        if (!/^\d+$/.test(parts[0])) continue;
+        const match = line.match(/^(\d+)\s*(.*)$/);
+        if (!match) continue;
 
-        const playerNum = parseInt(parts[0], 10);
+        const playerNum = parseInt(match[1], 10);
+        const rest = match[2].trim();
+        const parts = rest ? rest.split(/\s+/) : [];
 
         if (playerNum === 11 || playerNum === 12) {
           players.push({
             num: playerNum,
-            name: parts[1] || "Вратарь " + playerNum,
+            name: parts[0] || "Вратарь " + playerNum,
             pos: "G",
             isGoalie: true
           });
         } else {
-          const posRaw = parts.length > 2 ? parts[2].toLowerCase() : "";
+          const posRaw = parts.length > 1 ? parts[1].toLowerCase() : "";
           players.push({
             num: playerNum,
-            name: parts[1] || "?",
+            name: parts[0] || "?",
             pos: POSITION_SYNONYMS[posRaw] || "",
             isGoalie: false
           });

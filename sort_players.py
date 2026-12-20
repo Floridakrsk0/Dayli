@@ -61,28 +61,31 @@ def parse_players(filepath: str) -> list:
             if re.match(r"^\d{1,2}:\d{2}$", line):
                 continue
 
-            parts = line.split()
-            if not parts:
-                continue
-
-            # Маркер вратаря: B, G (латиница) или В (кириллица)
-            if parts[0] in GOALIE_MARKERS:
-                player_name = parts[1] if len(parts) > 1 else "Вратарь"
+            # Маркер вратаря: B, G (латиница) или В (кириллица),
+            # пробел после маркера необязателен
+            if line[0] in GOALIE_MARKERS:
+                rest = line[1:].strip()
+                rest_parts = rest.split() if rest else []
+                player_name = rest_parts[0] if rest_parts else "Вратарь"
                 players.append({
-                    "num": parts[0],
+                    "num": line[0],
                     "name": player_name,
                     "pos": "G",
                     "is_goalie": True,
                 })
                 continue
 
-            if not parts[0].isdigit():
+            # Номер может быть слитно с ником: «4Бэкер ld»
+            match = re.match(r"^(\d+)\s*(.*)$", line)
+            if not match:
                 continue
 
-            player_num = int(parts[0])
+            player_num = int(match.group(1))
+            rest = match.group(2).strip()
+            parts = rest.split() if rest else []
 
             if player_num in (11, 12):
-                player_name = parts[1] if len(parts) > 1 else f"Вратарь {player_num}"
+                player_name = parts[0] if parts else f"Вратарь {player_num}"
                 players.append({
                     "num": player_num,
                     "name": player_name,
@@ -90,8 +93,8 @@ def parse_players(filepath: str) -> list:
                     "is_goalie": True,
                 })
             else:
-                player_name = parts[1] if len(parts) > 1 else "?"
-                pos_raw = parts[2].lower() if len(parts) > 2 else ""
+                player_name = parts[0] if parts else "?"
+                pos_raw = parts[1].lower() if len(parts) > 1 else ""
                 if pos_raw in POSITION_SYNONYMS:
                     player_pos = POSITION_SYNONYMS[pos_raw]
                 else:
