@@ -133,13 +133,16 @@ def distribute(players: list) -> tuple:
     Распределяет по двум командам с назначением позиций.
 
     В каждой команде ровно 6 игроков: 1 вратарь, 3 нападающих и 2 защитника.
-    Лишние игроки не попадают в команды (возвращаются третьим элементом).
+    Игроки, не поместившиеся в свою позицию, занимают свободное место в команде
+    с недобором и получают пометку «позиция не учтена». Лишние игроки не
+    попадают в команды (возвращаются третьим элементом).
 
     Стратегия:
     1. Вратари — по одному в каждую
     2. Фиксированные позиции — чередуем по командам, соблюдая лимиты
     3. F/D — получают конкретную позицию из допустимых в команде, где она свободна
     4. Универсалы — заполняют оставшиеся слоты (3 нападающих + 2 защитника)
+    5. Не поместившиеся в позицию — на свободное место с пометкой
     """
     goalies = [p for p in players if p["is_goalie"]]
     fielders = [p for p in players if not p["is_goalie"]]
@@ -147,6 +150,7 @@ def distribute(players: list) -> tuple:
     team_a = []
     team_b = []
     excluded = []
+    unplaced = []
 
     # --- Вратари ---
     if len(goalies) >= 2:
@@ -172,7 +176,7 @@ def distribute(players: list) -> tuple:
                 position_counts[opposite] += 1
                 normalized_fielders.append(p)
             else:
-                excluded.append(p)
+                unplaced.append(p)
         else:
             normalized_fielders.append(p)
     fielders = normalized_fielders
@@ -212,7 +216,7 @@ def distribute(players: list) -> tuple:
             elif category_count(other, category) < limit:
                 target = other
             else:
-                excluded.append(p)
+                unplaced.append(p)
                 continue
             target.append(p)
 
@@ -226,7 +230,7 @@ def distribute(players: list) -> tuple:
             if category_count(team, category) < limit
         ]
         if not candidates:
-            excluded.append(player)
+            unplaced.append(player)
             continue
 
         if len(candidates) == 2:
@@ -290,6 +294,44 @@ def distribute(players: list) -> tuple:
         player["pos"] = chosen
         target.append(player)
 
+    # --- Не поместившиеся в позицию: на свободное место с пометкой ---
+    for player in unplaced:
+        missing_a = (TEAM_FORWARDS - forward_count(team_a)) + (TEAM_DEFENSE - defense_count(team_a))
+        missing_b = (TEAM_FORWARDS - forward_count(team_b)) + (TEAM_DEFENSE - defense_count(team_b))
+
+        if missing_a <= 0 and missing_b <= 0:
+            excluded.append(player)
+            continue
+
+        if missing_a > 0 and missing_b > 0:
+            target = team_a if missing_a >= missing_b else team_b
+        elif missing_a > 0:
+            target = team_a
+        else:
+            target = team_b
+
+        miss_f = TEAM_FORWARDS - forward_count(target)
+        miss_d = TEAM_DEFENSE - defense_count(target)
+        candidates = []
+        for pos in FIELD_POSITIONS:
+            if pos in FORWARD_POSITIONS and miss_f <= 0:
+                continue
+            if pos in DEFENSE_POSITIONS and miss_d <= 0:
+                continue
+            candidates.append(pos)
+
+        used = used_positions(target)
+        missing_positions = [pos for pos in candidates if pos not in used]
+        if missing_positions:
+            chosen = missing_positions[0]
+        else:
+            counts = {pos: sum(1 for p in target if p["pos"] == pos) for pos in candidates}
+            chosen = min(candidates, key=lambda pos: counts[pos])
+
+        player["pos"] = chosen
+        player["pos_ignored"] = True
+        target.append(player)
+
     return team_a, team_b, excluded
 
 
@@ -299,20 +341,15 @@ def print_teams(team_a: list, team_b: list):
         print("\n" + "=" * 55)
         print(title)
         print("=" * 55)
-        rendered_sections = 0
         for positions in DISPLAY_SECTIONS:
             players = []
             for pos in positions:
                 players.extend(p for p in team if (p["pos"] or "?") == pos)
-            if not players:
-                continue
-            if rendered_sections:
-                print()
             for p in players:
                 num = str(p["num"])
                 pos_str = f"[{p['pos']}]" if p["pos"] else "[?]"
-                print(f"  {num}. {p['name']} {pos_str}")
-            rendered_sections += 1
+                note = " (позиция не учтена)" if p.get("pos_ignored") else ""
+                print(f"  {num}. {p['name']} {pos_str}{note}")
 
     print("=" * 55)
 

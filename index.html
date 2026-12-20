@@ -186,13 +186,16 @@
       font-variant-numeric: tabular-nums;
     }
 
-    .player-name { flex: 1; }
+    .player-name {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
 
-    .team-list li.team-spacer {
-      padding: 0;
-      height: 10px;
-      margin: 0;
-      border-bottom: none;
+    .pos-note {
+      font-size: 11px;
+      line-height: 1.3;
+      color: #b45309;
     }
 
     .pos-badge {
@@ -235,7 +238,8 @@
         Номера <code>11</code>, <code>12</code> и буква <code>B</code>/<code>G</code>/<code>В</code> — вратари.
         В каждой команде ровно 6 игроков: 1 вратарь, 3 нападающих и 2 защитника.
         Если игроков на позицию больше 2, нижний в списке получает противоположную
-        позицию (LD ↔ RD, LW ↔ RW).
+        позицию (LD ↔ RD, LW ↔ RW), а если место не осталось — займёт свободное
+        место в команде с пометкой «позиция не учтена».
         Пустые строки, строки с временем и слова «Утро / день / вечер» пропускаются.
       </p>
       <textarea id="playersInput" spellcheck="false">Утро день вечер 19:30
@@ -366,6 +370,7 @@
       const teamA = [];
       const teamB = [];
       const excluded = [];
+      const unplaced = [];
 
       if (goalies.length >= 2) {
         teamA.push(goalies[0]);
@@ -391,7 +396,7 @@
             positionCounts[opposite]++;
             normalizedFielders.push(p);
           } else {
-            excluded.push(p);
+            unplaced.push(p);
           }
         } else {
           normalizedFielders.push(p);
@@ -426,7 +431,7 @@
           } else if (categoryCount(other, category) < limit) {
             target = other;
           } else {
-            excluded.push(p);
+            unplaced.push(p);
             return;
           }
           target.push(p);
@@ -440,7 +445,7 @@
         const candidates = [teamA, teamB].filter(team =>
           categoryCount(team, category) < limit);
         if (!candidates.length) {
-          excluded.push(player);
+          unplaced.push(player);
           continue;
         }
 
@@ -518,6 +523,53 @@
         target.push(player);
       }
 
+      for (const player of unplaced) {
+        const missingA =
+          (TEAM_FORWARDS - forwardCount(teamA)) + (TEAM_DEFENSE - defenseCount(teamA));
+        const missingB =
+          (TEAM_FORWARDS - forwardCount(teamB)) + (TEAM_DEFENSE - defenseCount(teamB));
+
+        if (missingA <= 0 && missingB <= 0) {
+          excluded.push(player);
+          continue;
+        }
+
+        let target;
+        if (missingA > 0 && missingB > 0) {
+          target = missingA >= missingB ? teamA : teamB;
+        } else if (missingA > 0) {
+          target = teamA;
+        } else {
+          target = teamB;
+        }
+
+        const missF = TEAM_FORWARDS - forwardCount(target);
+        const missD = TEAM_DEFENSE - defenseCount(target);
+        const candidates = FIELD_POSITIONS.filter(pos => {
+          if (FORWARD_POSITIONS.includes(pos) && missF <= 0) return false;
+          if (DEFENSE_POSITIONS.includes(pos) && missD <= 0) return false;
+          return true;
+        });
+
+        const used = usedPositions(target);
+        const missingPositions = candidates.filter(pos => !used.has(pos));
+        let chosen;
+        if (missingPositions.length) {
+          chosen = missingPositions[0];
+        } else {
+          const counts = {};
+          for (const pos of candidates) {
+            counts[pos] = target.filter(p => p.pos === pos).length;
+          }
+          chosen = candidates.reduce((best, pos) =>
+            counts[pos] < counts[best] ? pos : best, candidates[0]);
+        }
+
+        player.pos = chosen;
+        player.posIgnored = true;
+        target.push(player);
+      }
+
       return [teamA, teamB, excluded];
     }
 
@@ -547,7 +599,17 @@
 
       const name = document.createElement("span");
       name.className = "player-name";
-      name.textContent = p.name;
+
+      const nameText = document.createElement("span");
+      nameText.textContent = p.name;
+      name.appendChild(nameText);
+
+      if (p.posIgnored) {
+        const note = document.createElement("span");
+        note.className = "pos-note";
+        note.textContent = "(позиция не учтена)";
+        name.appendChild(note);
+      }
 
       const badge = document.createElement("span");
       badge.className = "pos-badge" + (p.pos === "G" ? " pos-g" : "");
@@ -564,25 +626,14 @@
         ["LD", "RD"],
         ["G"]
       ];
-      let renderedSections = 0;
-
       for (const positions of sections) {
         const players = [];
         for (const pos of positions) {
           players.push(...team.filter(p => (p.pos || "?") === pos));
         }
-        if (!players.length) continue;
-
-        if (renderedSections > 0) {
-          const spacer = document.createElement("li");
-          spacer.className = "team-spacer";
-          spacer.setAttribute("aria-hidden", "true");
-          listEl.appendChild(spacer);
-        }
         for (const p of players) {
           listEl.appendChild(createPlayerItem(p));
         }
-        renderedSections++;
       }
     }
 
