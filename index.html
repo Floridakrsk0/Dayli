@@ -169,8 +169,8 @@
 
     .team-list li {
       display: flex;
-      align-items: center;
-      gap: 10px;
+      flex-direction: column;
+      gap: 4px;
       padding: 7px 16px;
       font-size: 14px;
       border-bottom: 1px solid #f1f5f9;
@@ -222,7 +222,56 @@
 
     .balance strong { color: #1a2733; }
 
+    .variant-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .player-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .weight-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-left: 36px;
+    }
+
+    .weight-control input[type="range"] {
+      flex: 1;
+      min-width: 0;
+      accent-color: #1d4ed8;
+    }
+
+    .weight-label {
+      font-size: 11px;
+      color: #6b7b8a;
+    }
+
+    .weight-value {
+      min-width: 14px;
+      text-align: right;
+      font-size: 12px;
+      color: #33475b;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .weight-badge {
+      font-size: 11px;
+      color: #1d4ed8;
+      background: #eef4ff;
+      padding: 2px 6px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
     #results { display: none; }
+    #weightedResults { display: none; }
   </style>
 </head>
 <body>
@@ -267,6 +316,7 @@
 
     <div id="results">
       <div class="card">
+        <div class="variant-title">Вариант 1 — без учёта весов</div>
         <div class="summary" id="summary"></div>
         <div class="teams">
           <div class="team team-a">
@@ -279,6 +329,27 @@
           </div>
         </div>
         <div class="balance" id="balance"></div>
+        <div class="actions">
+          <button class="btn-primary" id="weightBtn" type="button">Рассчитать по весам</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="weightedResults">
+      <div class="card">
+        <div class="variant-title">Вариант 2 — с учётом весов</div>
+        <div class="summary" id="weightedSummary"></div>
+        <div class="teams">
+          <div class="team team-a">
+            <div class="team-header">🏒 Команда A</div>
+            <ul class="team-list" id="weightedTeamAList"></ul>
+          </div>
+          <div class="team team-b">
+            <div class="team-header">🏒 Команда B</div>
+            <ul class="team-list" id="weightedTeamBList"></ul>
+          </div>
+        </div>
+        <div class="balance" id="weightedBalance"></div>
       </div>
     </div>
   </div>
@@ -291,6 +362,9 @@
     const TEAM_DEFENSE = 2;
     const MAX_PER_POSITION = 2;
     const OPPOSITE_POSITIONS = { RW: "LW", LW: "RW", LD: "RD", RD: "LD" };
+    const SLOTS = ["LW", "C", "RW", "LD", "RD"];
+    const playerWeights = {};
+    let lastRoster = null;
 
     const POSITION_SYNONYMS = {
       rw: "RW",
@@ -593,6 +667,167 @@
       return [teamA, teamB, excluded];
     }
 
+    function getWeight(player) {
+      const value = playerWeights[player.name];
+      return typeof value === "number" ? value : 0;
+    }
+
+    function teamWeight(team) {
+      return team.reduce((sum, p) => sum + getWeight(p), 0);
+    }
+
+    function allowedPositionsForWeighted(player) {
+      if (player.posIgnored) return FIELD_POSITIONS.slice();
+      if (player.pos === "F") return FORWARD_POSITIONS.slice();
+      if (player.pos === "D") return DEFENSE_POSITIONS.slice();
+      if (player.pos) return [player.pos];
+      return FIELD_POSITIONS.slice();
+    }
+
+    function assignPositions(teamPlayers) {
+      const assignment = new Map();
+      const used = new Set();
+
+      function backtrack(index) {
+        if (index === teamPlayers.length) return true;
+        const player = teamPlayers[index];
+        const allowed = allowedPositionsForWeighted(player);
+        for (const pos of SLOTS) {
+          if (used.has(pos) || !allowed.includes(pos)) continue;
+          used.add(pos);
+          assignment.set(player, pos);
+          if (backtrack(index + 1)) return true;
+          used.delete(pos);
+          assignment.delete(player);
+        }
+        return false;
+      }
+
+      return backtrack(0) ? assignment : null;
+    }
+
+    function normalizeFieldersForWeighted(fielders) {
+      const positionCounts = {};
+      for (const pos of FIELD_POSITIONS) positionCounts[pos] = 0;
+      const normalized = [];
+      const unplaced = [];
+      for (const p of fielders) {
+        const pos = p.pos;
+        if (FIELD_POSITIONS.includes(pos)) {
+          if (positionCounts[pos] < MAX_PER_POSITION) {
+            positionCounts[pos]++;
+            normalized.push(p);
+          } else if (pos in OPPOSITE_POSITIONS &&
+                     positionCounts[OPPOSITE_POSITIONS[pos]] < MAX_PER_POSITION) {
+            const opposite = OPPOSITE_POSITIONS[pos];
+            p.pos = opposite;
+            positionCounts[opposite]++;
+            normalized.push(p);
+          } else {
+            unplaced.push(p);
+          }
+        } else {
+          normalized.push(p);
+        }
+      }
+      return { normalized, unplaced };
+    }
+
+    function distributeWeighted(players) {
+      const sourcePlayers = players.map(p => ({ ...p }));
+      const goalies = players.filter(p => p.isGoalie);
+      const fielders = players.filter(p => !p.isGoalie);
+
+      const excluded = [];
+      if (goalies.length >= 2) {
+        excluded.push(...goalies.slice(2));
+      }
+
+      const { normalized, unplaced } = normalizeFieldersForWeighted(fielders);
+      const fixed = normalized.filter(p => FIELD_POSITIONS.includes(p.pos));
+      const grouped = normalized.filter(p => p.pos === "F" || p.pos === "D");
+      const free = normalized.filter(p => !p.pos);
+      const unplacedPool = unplaced.map(p => ({ ...p, pos: "", posIgnored: true }));
+
+      let candidates = [...fixed, ...grouped, ...free, ...unplacedPool];
+      if (candidates.length > 10) {
+        excluded.push(...candidates.slice(10));
+        candidates = candidates.slice(0, 10);
+      }
+
+      const total = candidates.length;
+      const sizeA = Math.ceil(total / 2);
+
+      const goalieOptions = [];
+      if (goalies.length >= 2) {
+        goalieOptions.push({ gA: goalies[0], gB: goalies[1] });
+        goalieOptions.push({ gA: goalies[1], gB: goalies[0] });
+      } else if (goalies.length === 1) {
+        goalieOptions.push({ gA: goalies[0], gB: null });
+      } else {
+        goalieOptions.push({ gA: null, gB: null });
+      }
+
+      let best = null;
+      const maskLimit = 1 << total;
+      for (let mask = 0; mask < maskLimit; mask++) {
+        let bits = 0;
+        for (let i = 0; i < total; i++) {
+          if (mask & (1 << i)) bits++;
+        }
+        if (bits !== sizeA) continue;
+
+        const teamAPlayers = [];
+        const teamBPlayers = [];
+        for (let i = 0; i < total; i++) {
+          if (mask & (1 << i)) teamAPlayers.push(candidates[i]);
+          else teamBPlayers.push(candidates[i]);
+        }
+
+        const assignA = assignPositions(teamAPlayers);
+        if (!assignA) continue;
+        const assignB = assignPositions(teamBPlayers);
+        if (!assignB) continue;
+
+        const sumA = teamAPlayers.reduce((sum, p) => sum + getWeight(p), 0);
+        const sumB = teamBPlayers.reduce((sum, p) => sum + getWeight(p), 0);
+
+        for (const option of goalieOptions) {
+          const weightA = sumA + (option.gA ? getWeight(option.gA) : 0);
+          const weightB = sumB + (option.gB ? getWeight(option.gB) : 0);
+          const diff = Math.abs(weightA - weightB);
+          if (!best || diff < best.diff) {
+            best = {
+              diff,
+              teamAPlayers,
+              teamBPlayers,
+              assignA,
+              assignB,
+              gA: option.gA,
+              gB: option.gB
+            };
+          }
+        }
+      }
+
+      if (!best) {
+        return distribute(sourcePlayers);
+      }
+
+      const buildTeam = (teamPlayers, assignment, goalie) => {
+        const team = [];
+        if (goalie) team.push({ ...goalie });
+        for (const p of teamPlayers) {
+          team.push({ ...p, pos: assignment.get(p) });
+        }
+        return team;
+      };
+
+      const teamA = buildTeam(best.teamAPlayers, best.assignA, best.gA);
+      const teamB = buildTeam(best.teamBPlayers, best.assignB, best.gB);
+      return [teamA, teamB, excluded];
+    }
+
     function summarize(team) {
       const s = {};
       for (const p of team) {
@@ -610,8 +845,11 @@
         .replace(/"/g, "&quot;");
     }
 
-    function createPlayerItem(p) {
+    function createPlayerItem(p, options = {}) {
       const li = document.createElement("li");
+
+      const row = document.createElement("div");
+      row.className = "player-row";
 
       const num = document.createElement("span");
       num.className = "player-num";
@@ -631,15 +869,54 @@
         name.appendChild(note);
       }
 
+      row.append(num, name);
+
+      if (options.showWeight) {
+        const weightBadge = document.createElement("span");
+        weightBadge.className = "weight-badge";
+        weightBadge.textContent = "вес " + getWeight(p);
+        row.appendChild(weightBadge);
+      }
+
       const badge = document.createElement("span");
       badge.className = "pos-badge" + (p.pos === "G" ? " pos-g" : "");
       badge.textContent = p.pos || "?";
+      row.appendChild(badge);
 
-      li.append(num, name, badge);
+      li.appendChild(row);
+
+      if (options.withSlider) {
+        const control = document.createElement("div");
+        control.className = "weight-control";
+
+        const label = document.createElement("span");
+        label.className = "weight-label";
+        label.textContent = "вес";
+
+        const input = document.createElement("input");
+        input.type = "range";
+        input.min = "0";
+        input.max = "5";
+        input.step = "1";
+        input.value = String(getWeight(p));
+
+        const value = document.createElement("span");
+        value.className = "weight-value";
+        value.textContent = input.value;
+
+        input.addEventListener("input", () => {
+          playerWeights[p.name] = Number(input.value);
+          value.textContent = input.value;
+        });
+
+        control.append(label, input, value);
+        li.appendChild(control);
+      }
+
       return li;
     }
 
-    function renderTeam(listEl, team) {
+    function renderTeam(listEl, team, options = {}) {
       listEl.innerHTML = "";
       const sections = [
         ["LW", "C", "RW"],
@@ -652,7 +929,7 @@
           players.push(...team.filter(p => (p.pos || "?") === pos));
         }
         for (const p of players) {
-          listEl.appendChild(createPlayerItem(p));
+          listEl.appendChild(createPlayerItem(p, options));
         }
       }
     }
@@ -662,6 +939,34 @@
       const goalies = team.filter(p => p.isGoalie).length;
       return label + ": " + JSON.stringify(summarize(team)) +
         " | полевых: " + fielders + ", вратарей: " + goalies;
+    }
+
+    function buildBalanceHtml(teamA, teamB, excluded, withWeights) {
+      let html =
+        "<strong>Баланс позиций:</strong><br>" +
+        escapeHtml(formatBalanceLine("Команда A", teamA)) + "<br>" +
+        escapeHtml(formatBalanceLine("Команда B", teamB));
+
+      if (withWeights) {
+        const weightA = teamWeight(teamA);
+        const weightB = teamWeight(teamB);
+        html += "<br><strong>Сила по весам:</strong> Команда A — " + weightA +
+          ", Команда B — " + weightB +
+          ", разница — " + Math.abs(weightA - weightB);
+      }
+
+      const notes = [];
+      if (excluded.length) {
+        notes.push("Не попали в команды (лимит 6 игроков): " +
+          excluded.map(p => p.name).join(", "));
+      }
+      if (teamA.length !== 6 || teamB.length !== 6) {
+        notes.push("Внимание: для двух команд по 6 игроков нужно 2 вратаря и 10 полевых.");
+      }
+      if (notes.length) {
+        html += "<br><br>" + notes.map(escapeHtml).join("<br>");
+      }
+      return html;
     }
 
     function run() {
@@ -674,6 +979,7 @@
       if (!players.length) {
         errorEl.classList.add("visible");
         resultsEl.style.display = "none";
+        document.getElementById("weightedResults").style.display = "none";
         return;
       }
       errorEl.classList.remove("visible");
@@ -681,43 +987,53 @@
       const goaliesCount = players.filter(p => p.isGoalie).length;
       const fieldersCount = players.length - goaliesCount;
 
+      lastRoster = players.map(p => ({ ...p }));
       const [teamA, teamB, excluded] = distribute(players);
 
       document.getElementById("summary").textContent =
         "Найдено игроков: " + players.length +
         " (" + goaliesCount + " вратарей, " + fieldersCount + " полевых)";
 
-      renderTeam(document.getElementById("teamAList"), teamA);
-      renderTeam(document.getElementById("teamBList"), teamB);
+      renderTeam(document.getElementById("teamAList"), teamA, { withSlider: true });
+      renderTeam(document.getElementById("teamBList"), teamB, { withSlider: true });
 
-      let balanceHtml =
-        "<strong>Баланс позиций:</strong><br>" +
-        escapeHtml(formatBalanceLine("Команда A", teamA)) + "<br>" +
-        escapeHtml(formatBalanceLine("Команда B", teamB));
+      document.getElementById("balance").innerHTML =
+        buildBalanceHtml(teamA, teamB, excluded, false);
 
-      const notes = [];
-      if (excluded.length) {
-        notes.push("Не попали в команды (лимит 6 игроков): " +
-          excluded.map(p => p.name).join(", "));
-      }
-      if (teamA.length !== 6 || teamB.length !== 6) {
-        notes.push("Внимание: для двух команд по 6 игроков нужно 2 вратаря и 10 полевых.");
-      }
-      if (notes.length) {
-        balanceHtml += "<br><br>" + notes.map(escapeHtml).join("<br>");
-      }
-
-      document.getElementById("balance").innerHTML = balanceHtml;
-
+      document.getElementById("weightedResults").style.display = "none";
       resultsEl.style.display = "block";
     }
 
+    function calculateWeighted() {
+      if (!lastRoster) return;
+
+      const players = lastRoster.map(p => ({ ...p }));
+      const [teamA, teamB, excluded] = distributeWeighted(players);
+      const goaliesCount = players.filter(p => p.isGoalie).length;
+      const fieldersCount = players.length - goaliesCount;
+
+      document.getElementById("weightedSummary").textContent =
+        "Найдено игроков: " + players.length +
+        " (" + goaliesCount + " вратарей, " + fieldersCount + " полевых)";
+
+      renderTeam(document.getElementById("weightedTeamAList"), teamA, { showWeight: true });
+      renderTeam(document.getElementById("weightedTeamBList"), teamB, { showWeight: true });
+
+      document.getElementById("weightedBalance").innerHTML =
+        buildBalanceHtml(teamA, teamB, excluded, true);
+
+      document.getElementById("weightedResults").style.display = "block";
+    }
+
     document.getElementById("splitBtn").addEventListener("click", run);
+    document.getElementById("weightBtn").addEventListener("click", calculateWeighted);
 
     document.getElementById("clearBtn").addEventListener("click", () => {
       document.getElementById("playersInput").value = "";
       document.getElementById("results").style.display = "none";
+      document.getElementById("weightedResults").style.display = "none";
       document.getElementById("errorMsg").classList.remove("visible");
+      lastRoster = null;
       document.getElementById("playersInput").focus();
     });
   </script>
