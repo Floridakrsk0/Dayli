@@ -47,6 +47,19 @@ POSITION_SYNONYMS = {
 GOALIE_MARKERS = {"B", "G", "В"}
 
 
+def extract_position_from_parens(text: str) -> str:
+    """Позиция из скобок: «(lw)» -> «LW»; прочий текст в скобках игнорируется."""
+    for content in re.findall(r"\(([^)]*)\)", text):
+        key = content.strip().lower()
+        if key in POSITION_SYNONYMS:
+            return POSITION_SYNONYMS[key]
+    return ""
+
+
+def strip_parentheses(text: str) -> str:
+    return re.sub(r"\([^)]*\)", " ", text)
+
+
 def parse_players(filepath: str) -> list:
     """Парсит файл со списком игроков."""
     players = []
@@ -58,13 +71,13 @@ def parse_players(filepath: str) -> list:
 
             if line in ("Утро", "день", "вечер"):
                 continue
-            if re.match(r"^\d{1,2}:\d{2}$", line):
+            if re.match(r"^\d{1,2}[-:.]\d{2}$", line):
                 continue
 
             # Маркер вратаря: B, G (латиница) или В (кириллица),
             # пробел после маркера необязателен
             if line[0] in GOALIE_MARKERS:
-                rest = line[1:].strip()
+                rest = strip_parentheses(line[1:]).strip()
                 rest_parts = rest.split() if rest else []
                 player_name = rest_parts[0] if rest_parts else "Вратарь"
                 players.append({
@@ -75,13 +88,16 @@ def parse_players(filepath: str) -> list:
                 })
                 continue
 
-            # Номер может быть слитно с ником: «4Бэкер ld»
-            match = re.match(r"^(\d+)\s*(.*)$", line)
+            # Номер может быть слитно с ником: «4Бэкер ld»,
+            # а после номера может стоять точка: «1. Мурашка»
+            match = re.match(r"^(\d+)\s*\.?\s*(.*)$", line)
             if not match:
                 continue
 
             player_num = int(match.group(1))
-            rest = match.group(2).strip()
+            raw_rest = match.group(2)
+            paren_pos = extract_position_from_parens(raw_rest)
+            rest = strip_parentheses(raw_rest).strip()
             parts = rest.split() if rest else []
 
             if player_num in (11, 12):
@@ -97,6 +113,8 @@ def parse_players(filepath: str) -> list:
                 pos_raw = parts[1].lower() if len(parts) > 1 else ""
                 if pos_raw in POSITION_SYNONYMS:
                     player_pos = POSITION_SYNONYMS[pos_raw]
+                elif paren_pos:
+                    player_pos = paren_pos
                 else:
                     player_pos = ""  # универсал — будет назначена позиция
                 players.append({

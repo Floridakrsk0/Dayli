@@ -240,7 +240,9 @@
         Если игроков на позицию больше 2, нижний в списке получает противоположную
         позицию (LD ↔ RD, LW ↔ RW), а если место не осталось — займёт свободное
         место в команде с пометкой «позиция не учтена».
-        Пробел между номером и ником можно не ставить (например, <code>4Бэкер ld</code>).
+        Пробел между номером и ником можно не ставить (например, <code>4Бэкер ld</code>),
+        точка после номера допускается (<code>1. Мурашка</code>). Позицию можно указать
+        в скобках (<code>Прекстен(lw)</code>), остальной текст в скобках игнорируется.
         Пустые строки, строки с временем и слова «Утро / день / вечер» пропускаются.
       </p>
       <textarea id="playersInput" spellcheck="false">Утро день вечер 19:30
@@ -304,6 +306,19 @@
 
     const GOALIE_MARKERS = new Set(["B", "G", "В"]);
 
+    function extractPositionFromParens(text) {
+      const matches = text.match(/\(([^)]*)\)/g) || [];
+      for (const group of matches) {
+        const content = group.slice(1, -1).trim().toLowerCase();
+        if (content in POSITION_SYNONYMS) return POSITION_SYNONYMS[content];
+      }
+      return "";
+    }
+
+    function stripParentheses(text) {
+      return text.replace(/\([^)]*\)/g, " ");
+    }
+
     function parsePlayers(text) {
       const players = [];
       for (const rawLine of text.split(/\r?\n/)) {
@@ -311,10 +326,10 @@
         if (!line) continue;
 
         if (line === "Утро" || line === "день" || line === "вечер") continue;
-        if (/^\d{1,2}:\d{2}$/.test(line)) continue;
+        if (/^\d{1,2}[-:.]\d{2}$/.test(line)) continue;
 
         if (GOALIE_MARKERS.has(line[0])) {
-          const rest = line.slice(1).trim();
+          const rest = stripParentheses(line.slice(1)).trim();
           const restParts = rest ? rest.split(/\s+/) : [];
           players.push({
             num: line[0],
@@ -325,11 +340,13 @@
           continue;
         }
 
-        const match = line.match(/^(\d+)\s*(.*)$/);
+        const match = line.match(/^(\d+)\s*\.?\s*(.*)$/);
         if (!match) continue;
 
         const playerNum = parseInt(match[1], 10);
-        const rest = match[2].trim();
+        const rawRest = match[2];
+        const parenPos = extractPositionFromParens(rawRest);
+        const rest = stripParentheses(rawRest).trim();
         const parts = rest ? rest.split(/\s+/) : [];
 
         if (playerNum === 11 || playerNum === 12) {
@@ -344,7 +361,7 @@
           players.push({
             num: playerNum,
             name: parts[0] || "?",
-            pos: POSITION_SYNONYMS[posRaw] || "",
+            pos: POSITION_SYNONYMS[posRaw] || parenPos || "",
             isGoalie: false
           });
         }
