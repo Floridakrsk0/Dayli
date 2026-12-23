@@ -271,27 +271,51 @@
     }
 
     .manual-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border: 1px solid #e2e9f1;
+      border-radius: 10px;
+      overflow: hidden;
     }
 
-    .player-chip {
+    .manual-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
       font-size: 14px;
-      font-weight: 500;
-      padding: 6px 14px;
+      border-bottom: 1px solid #f1f5f9;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .manual-row:last-child { border-bottom: none; }
+    .manual-row:hover { background: #f1f5f9; }
+
+    .manual-row.selected {
+      background: #16a34a;
+      color: #fff;
+    }
+
+    .manual-name { flex: 1; }
+
+    .manual-pos {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 2px 8px;
       border-radius: 999px;
       background: #e8eef5;
       color: #33475b;
-      border: 1px solid transparent;
+      white-space: nowrap;
     }
 
-    .player-chip:hover { background: #dbe4ee; }
-
-    .player-chip.selected {
-      background: #16a34a;
+    .manual-row.selected .manual-pos {
+      background: rgba(255, 255, 255, 0.25);
       color: #fff;
-      border-color: #15803d;
     }
 
     #results { display: none; }
@@ -383,7 +407,7 @@
       <div class="card">
         <div class="variant-title">Ручное разделение</div>
         <p class="hint">Нажимайте на ники, чтобы отметить выбранных игроков.</p>
-        <div class="manual-list" id="manualList"></div>
+        <ul class="manual-list" id="manualList"></ul>
         <div class="summary" id="manualSummary" style="margin: 12px 0 0;"></div>
       </div>
     </div>
@@ -1067,6 +1091,12 @@
       return p.num + ":" + p.name + ":" + index;
     }
 
+    function manualPositionLabel(p) {
+      if (p.pos === "F") return "F (RW/LW/C)";
+      if (p.pos === "D") return "D (LD/RD)";
+      return p.pos || "—";
+    }
+
     function renderManual() {
       const listEl = document.getElementById("manualList");
       listEl.innerHTML = "";
@@ -1076,17 +1106,25 @@
         const key = manualKey(p, index);
         const selected = manualSelected.has(key);
 
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "player-chip" + (selected ? " selected" : "");
-        chip.textContent = (selected ? "✓ " : "") + p.name;
-        chip.addEventListener("click", () => {
+        const li = document.createElement("li");
+        li.className = "manual-row" + (selected ? " selected" : "");
+
+        const name = document.createElement("span");
+        name.className = "manual-name";
+        name.textContent = (selected ? "✓ " : "") + p.name;
+
+        const pos = document.createElement("span");
+        pos.className = "manual-pos";
+        pos.textContent = manualPositionLabel(p);
+
+        li.append(name, pos);
+        li.addEventListener("click", () => {
           if (manualSelected.has(key)) manualSelected.delete(key);
           else manualSelected.add(key);
           renderManual();
         });
 
-        listEl.appendChild(chip);
+        listEl.appendChild(li);
         if (selected) selectedCount++;
       });
 
