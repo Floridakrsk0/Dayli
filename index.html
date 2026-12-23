@@ -270,8 +270,33 @@
       white-space: nowrap;
     }
 
+    .manual-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .player-chip {
+      font-size: 14px;
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: #e8eef5;
+      color: #33475b;
+      border: 1px solid transparent;
+    }
+
+    .player-chip:hover { background: #dbe4ee; }
+
+    .player-chip.selected {
+      background: #16a34a;
+      color: #fff;
+      border-color: #15803d;
+    }
+
     #results { display: none; }
     #weightedResults { display: none; }
+    #manualResults { display: none; }
   </style>
 </head>
 <body>
@@ -310,6 +335,7 @@
       <div class="actions">
         <button class="btn-primary" id="splitBtn" type="button">Разделить на команды</button>
         <button class="btn-secondary" id="clearBtn" type="button">Очистить</button>
+        <button class="btn-secondary" id="manualBtn" type="button">Вручную</button>
       </div>
       <div class="error" id="errorMsg">Не найдено игроков в списке!</div>
     </div>
@@ -350,6 +376,15 @@
           </div>
         </div>
         <div class="balance" id="weightedBalance"></div>
+      </div>
+    </div>
+
+    <div id="manualResults">
+      <div class="card">
+        <div class="variant-title">Ручное разделение</div>
+        <p class="hint">Нажимайте на ники, чтобы отметить выбранных игроков.</p>
+        <div class="manual-list" id="manualList"></div>
+        <div class="summary" id="manualSummary" style="margin: 12px 0 0;"></div>
       </div>
     </div>
   </div>
@@ -1025,15 +1060,71 @@
       document.getElementById("weightedResults").style.display = "block";
     }
 
+    const manualSelected = new Set();
+    let manualPlayers = [];
+
+    function manualKey(p, index) {
+      return p.num + ":" + p.name + ":" + index;
+    }
+
+    function renderManual() {
+      const listEl = document.getElementById("manualList");
+      listEl.innerHTML = "";
+      let selectedCount = 0;
+
+      manualPlayers.forEach((p, index) => {
+        const key = manualKey(p, index);
+        const selected = manualSelected.has(key);
+
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "player-chip" + (selected ? " selected" : "");
+        chip.textContent = (selected ? "✓ " : "") + p.name;
+        chip.addEventListener("click", () => {
+          if (manualSelected.has(key)) manualSelected.delete(key);
+          else manualSelected.add(key);
+          renderManual();
+        });
+
+        listEl.appendChild(chip);
+        if (selected) selectedCount++;
+      });
+
+      document.getElementById("manualSummary").textContent =
+        "Выбрано: " + selectedCount + " из " + manualPlayers.length;
+    }
+
+    function openManual() {
+      const text = document.getElementById("playersInput").value;
+      const players = parsePlayers(text);
+      const errorEl = document.getElementById("errorMsg");
+      const manualResults = document.getElementById("manualResults");
+
+      if (!players.length) {
+        errorEl.classList.add("visible");
+        manualResults.style.display = "none";
+        return;
+      }
+      errorEl.classList.remove("visible");
+
+      manualPlayers = players;
+      renderManual();
+      manualResults.style.display = "block";
+    }
+
     document.getElementById("splitBtn").addEventListener("click", run);
     document.getElementById("weightBtn").addEventListener("click", calculateWeighted);
+    document.getElementById("manualBtn").addEventListener("click", openManual);
 
     document.getElementById("clearBtn").addEventListener("click", () => {
       document.getElementById("playersInput").value = "";
       document.getElementById("results").style.display = "none";
       document.getElementById("weightedResults").style.display = "none";
+      document.getElementById("manualResults").style.display = "none";
       document.getElementById("errorMsg").classList.remove("visible");
       lastRoster = null;
+      manualPlayers = [];
+      manualSelected.clear();
       document.getElementById("playersInput").focus();
     });
   </script>
